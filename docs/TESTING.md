@@ -17,7 +17,7 @@
 | `internal/infra/imgx/imgx_test.go` | poster 从 fanart 右半边裁切 |
 | `internal/provider/scrape_test.go` | requested -> fallback 逻辑、尝试链路记录、未知 provider |
 | `internal/app/run/scrape_test.go` | requested provider JSON cache 命中、坏 JSON cache 忽略后转网络抓取 |
-| `internal/provider/javbus/javbus_test.go` | JavBus fixture/golden 解析、图片请求 Referer/Cookie |
+| `internal/provider/javbus/javbus_test.go` | 页面请求的中文语言偏好、验证重定向的空白/验证页正文分类、302 完整详情页兼容、fixture/golden 解析、图片请求 Referer/Cookie |
 | `internal/provider/javdb/javdb_test.go` | JavDB 搜索结果匹配、登录页拒绝、CODE mismatch 拒绝、N/A runtime、男演员过滤、rating 文本解析、fixture/golden 解析 |
 | `internal/nfo/nfo_test.go` | NFO XML 可解析、列表去重稳定、标题回退到 CODE |
 | `internal/domain/report_test.go` | `RunReport.Finalize` 的 UTC、排序、summary，以及空数组 JSON 稳定输出 |

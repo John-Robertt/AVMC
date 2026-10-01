@@ -56,8 +56,9 @@ internal/provider/javdb/golden/*.json
 ## 5. JavBus 当前规则
 
 - 详情页入口：`https://www.javbus.com/<CODE>`
-- `Fetch` 会禁用自动重定向，直接读取 302 响应体。
-- `Location` 指向 `driver-verify` 且响应体呈现验证页时，`Fetch` 返回被拦截结果。
+- 页面 GET 请求通过 `Accept-Language` 优先声明中文，避免进入地区年龄验证。
+- `Fetch` 会禁用自动重定向，直接读取 302 响应体；正文为完整详情页时仍可继续解析。
+- `Location` 指向 `driver-verify` 且响应体为空、只含空白或呈现验证页时，`Fetch` 返回 `BlockedError`，由上层记录为抓取失败并进入站点回退。
 - `Parse` 会先校验详情页中的识别码与传入 `Code` 一致；缺失或不一致视为解析失败。
 - 标题来自页面 `h3`，若前缀已包含 `CODE`，会去掉这个前缀后再写入 `MovieMeta.Title`。
 - `h3` 标题为空时，`Parse` 返回解析错误，以便上层进入降级链路。

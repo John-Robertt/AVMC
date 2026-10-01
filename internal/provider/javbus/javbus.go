@@ -168,6 +168,8 @@ func fetchURL(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 中文语言偏好可避免页面请求被引导到地区年龄验证。
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
 	resp, err := c.Do(req)
 	if err != nil {
 		return nil, err
@@ -188,8 +190,8 @@ func fetchURL(ctx context.Context, c *http.Client, u string) ([]byte, error) {
 	}
 	loc := strings.TrimSpace(resp.Header.Get("Location"))
 	if resp.StatusCode >= 300 && resp.StatusCode < 400 && strings.Contains(loc, "/doc/driver-verify") {
-		// 只有当 body 明确是验证页时才算 blocked；否则允许解析 302 body（常见且可用）。
-		if bytes.Contains(b, []byte("id=\"ageVerify\"")) || bytes.Contains(b, []byte("/doc/driver-verify")) {
+		// 空白正文或验证页表示抓取受阻；完整详情页正文仍允许解析。
+		if len(bytes.TrimSpace(b)) == 0 || bytes.Contains(b, []byte("id=\"ageVerify\"")) || bytes.Contains(b, []byte("/doc/driver-verify")) {
 			return nil, &providerx.BlockedError{URL: loc, Reason: "driver-verify"}
 		}
 	}

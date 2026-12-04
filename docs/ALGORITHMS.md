@@ -92,9 +92,9 @@
 
 ### 7.2 dry-run
 
-- 若 `NeedsScrape()=true`，调用 `scrape(...)` 验证 provider 可用性。
+- 若 `NeedNFO`、`NeedPoster`、`NeedFanart` 全为 `false` 且没有待移动文件，条目直接记为 `skipped`（`apply` 共享同一前置判定；正常经由扫描生成的计划通常至少包含 1 个待移动文件，已归档进 `out/` 的文件会在扫描阶段被直接排除）。
+- 若 `NeedsScrape()=true`，调用 `scrape(...)` 验证 provider 可用性；验证失败时条目记为 `failed`，但已规划的 `files[]` 保持 `planned` 状态。
 - 不写 `out/`、不写 `cache/`、不下载图片、不移动视频。
-- `NeedNFO`、`NeedPoster`、`NeedFanart` 全为 `false` 且没有待移动文件的 item 记为 `skipped`。
 
 ### 7.3 apply
 
@@ -105,13 +105,13 @@
 1. 若 `NeedsScrape()=true`，先抓取元数据。
 2. `ensureDir(out/<CODE>)`。
 3. 若缺 NFO，调用 `nfo.Encode(meta)` 并以“不覆盖”的原子写方式生成 `<CODE>.nfo`。
-4. 若缺 fanart，下载 `meta.FanartURL` 并原子写入 `fanart.jpg`。
+4. 若缺 fanart，校验 `meta.FanartURL` 非空（为空则失败为 `parse_failed`），下载 `meta.FanartURL`（下载失败记为 `fetch_failed`）并原子写入 `fanart.jpg`。
 5. 若缺 poster：
    - 优先使用本次下载到内存的 fanart 字节；
    - 否则读取本地已有的 `fanart.jpg`；
    - 调用 `imgx.PosterFromFanartRightHalfJPEG` 生成 `poster.jpg`。
 6. sidecar 全部满足后，逐文件 `rename` 到目标路径。
-7. 若移动中途失败，尝试把之前已移动成功的文件按倒序 rollback 回原路径。
+7. 若移动中途失败，当前文件标为 `failed`，尝试把之前已移动成功的文件按倒序 rollback 回原路径（成功标 `rolled_back`，失败标 `failed`），尚未尝试的后续文件保持 `planned`。
 
 ## 8. 抓取与 cache 逻辑
 

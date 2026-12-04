@@ -24,5 +24,5 @@ type MovieMeta struct {
 
 	Website   string
 	CoverURL  string // 写入 NFO <thumb aspect="poster"> 和 cache JSON；执行层不直接消费
-	FanartURL string // 执行层用于下载 fanart.jpg；当前两个 provider 均设为与 CoverURL 相同
+	FanartURL string // 执行层用于下载 fanart.jpg；javdb 复用 CoverURL，javbus 优先复用 CoverURL 并在缺失时回退样品图
 }

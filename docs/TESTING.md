@@ -10,7 +10,7 @@
 | `internal/scan/scan_test.go` | 永久排除 `out/` 与 `cache/`、`exclude_dirs`、扩展名大小写 |
 | `internal/code/extract_test.go` | CODE 规范化、`ambiguous`、`no_match` |
 | `internal/app/group_test.go` | 同 CODE 合并、unmatched 输出 |
-| `internal/app/planner/planner_test.go` | `ReadOutState`、sidecar 完整时不抓取、确定性去冲突 |
+| `internal/app/planner/planner_test.go` | `ReadOutState`、sidecar 完整时不抓取、`out/` 与 `out/<CODE>` 及 sidecar（目录/符号链接）的 `target_conflict`、确定性去冲突 |
 | `internal/infra/fsx/*_test.go` | 原子写、临时文件清理、目标类型冲突、EXDEV 标记 |
 | `internal/infra/httpx/httpx_test.go` | 代理模式禁用 keep-alive、图片代理开关、非法代理 URL |
 | `internal/infra/cache/cache_test.go` | provider cache 读写、只读模式拒绝写入 |

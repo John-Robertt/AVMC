@@ -62,12 +62,13 @@ avmc run [path] [--provider javbus|javdb] [--apply[=true|false]]
 
 退出码：
 
-- `0`：执行完成，且 `failed==0 && unmatched==0`
-- `1`：执行完成但存在 `failed` 或 `unmatched`，或运行阶段返回错误
+- `0`：执行完成且 `failed==0 && unmatched==0`，或查看帮助
+- `1`：配置错误、运行失败、`report.json` 写入失败，或最终存在 `failed` 或 `unmatched`
+- `2`：CLI 用法错误（未知命令或非法参数）
 
 ## 配置文件
 
-AVMC 使用 `avmc.json` 承载高级配置。最常用的模板如下：
+AVMC 使用 `avmc.json` 承载高级配置（可直接复制根目录模板 [avmc.demo.json](./avmc.demo.json) 为 `avmc.json`）。最常用的模板如下：
 
 ```json
 {
@@ -86,8 +87,8 @@ AVMC 使用 `avmc.json` 承载高级配置。最常用的模板如下：
 
 配置文件发现规则：
 
-- 命令提供 `path` 时，读取 `<path>/avmc.json`
-- 命令省略 `path` 时，读取当前目录的 `./avmc.json`
+- 命令提供 `path` 时，尝试读取 `<path>/avmc.json`（可选，不存在不报错）
+- 命令省略 `path` 时，必须读取当前目录的 `./avmc.json`，且其中必须包含 `path`
 
 ## CODE 识别
 
@@ -110,7 +111,8 @@ AVMC 从文件名和父目录名提取 `CODE`，规范化后的形态为：`[A-Z
 
 - 输出扫描、分组、规划结果
 - 对需要抓取的条目执行 provider 可用性验证
-- 通过 stdout 输出 `RunReport`
+- 不写 `out/`、不写 `cache/`、不下载图片、不移动视频
+- 当 `stdout` 非 TTY（如重定向或管道）时通过 `stdout` 输出 `RunReport` JSON；当 `stdout` 是 TTY 时输出人类摘要（详见 `docs/CLI.md`）
 
 ### apply
 
@@ -137,7 +139,9 @@ AVMC 从文件名和父目录名提取 `CODE`，规范化后的形态为：`[A-Z
 
 ## 获取与运行
 
-### 仓库内二进制
+### 预编译二进制（GitHub Releases）
+
+仓库本身不追踪编译产物，可从 GitHub Releases 下载对应平台二进制（解压后执行）：
 
 ```bash
 ./avmc --help

@@ -67,7 +67,7 @@ internal/provider/javdb/golden/*.json
 - 导演来自 info 区块的"導演"/"导演"/"Director"字段。
 - 制片商（Studio）取"製作商"/"制作商"/"Studio"/"Maker"字段。
 - 发行商（Label）取"發行商"/"发行商"/"Label"/"Publisher"字段，独立存入 `MovieMeta.Label`。
-- 系列来自 info 区块的"系列"字段。
+- 系列来自 info 区块的"系列"/"Series"字段。
 - 演员从 `div.star-name a` 提取，去重。
 - 标签优先从 `meta[name="keywords"]` 解析（剔除 CODE、studio、label、series 后剩余部分视为标签集合）；keywords 缺失时退回所有 href 包含 `/genre/` 的 `<a>` 文本。
 - `Genres` 与 `Tags` 同时写入相同的标签列表。
@@ -87,7 +87,7 @@ internal/provider/javdb/golden/*.json
   - 导演："導演"/"导演"/"Director"，从 `span.value a` 提取
   - 制片商（Studio）："片商"/"Maker"/"Studio"/"Manufacturer"，从 `span.value a` 提取
   - 发行商（Label）："發行"/"发行"/"Publisher"/"Label"，从 `span.value a` 提取，独立存入 `MovieMeta.Label`
-  - 系列："系列"/"Series"
+  - 系列："系列"/"Series"，从 `span.value a` 提取
   - 演员："演員"/"演员"/"Actor"/"Actors"/"Actress"/"Cast"，从 `span.value a` 提取；若演员链接后紧邻的 `strong.symbol` 明确标记为 `male`/`♂` 则过滤，`female`/`♀` 与未标记性别的演员保留，最后去重
   - 标签："類別"/"类别"/"Tag"/"Tags"/"Genre"/"Genres"/"Category"/"Categories"，从 `span.value a` 提取，去重
   - 评分："評分"/"评分"/"Rating"/"Score"，从文本中解析评分值和投票数（格式如 `4.39分, 由1158人評價`）

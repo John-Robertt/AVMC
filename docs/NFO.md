@@ -64,6 +64,7 @@
 | --- | --- |
 | `name` | 固定 `javdb` |
 | `max` | 固定 `5` |
+| `default` | 固定 `true` |
 | `value` | `meta.Rating` |
 | `votes` | `meta.Votes` |
 
@@ -110,7 +111,7 @@
 
 ## 7. 空值处理
 
-- 空字符串字段使用 `omitempty` 省略。
+- `title` 与 `sorttitle` 始终输出（不使用 `omitempty`），其余可选字符串字段为空、整型字段（`year`、`runtime`）为 `0` 时使用 `omitempty` 省略。
 - 空数组字段不输出对应节点。
 - 指针类型（`set`、`fanart`、`ratings`）为 `nil` 时不输出。
 - `title` 是唯一带回退逻辑的核心字段：为空时回退到 `CODE`。

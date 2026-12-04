@@ -91,8 +91,8 @@
 
 ### 5.2 rename only
 
-- 当前实现只使用 `rename` 移动文件。
-- 跨文件系统场景通过 EXDEV 映射为 `move_failed`。
+- 当前实现只使用 `rename` 移动文件，不做隐式 `copy+delete`。
+- 类 Unix 平台会把跨文件系统 `EXDEV` 显式包装为 `CrossDeviceError`；所有平台的 `rename` 失败在执行层统一映射为 `move_failed`。
 
 ### 5.3 同名去冲突
 
@@ -102,5 +102,5 @@
 
 ### 5.4 rollback
 
-- 多文件移动过程中若中途失败，当前实现会按倒序尝试 rollback 已移动成功的文件。
-- rollback 成功的文件在 report 中标记为 `rolled_back`。
+- 多文件移动过程中若中途失败，当前实现会按倒序尝试 rollback 之前已移动成功的文件。
+- 当前触发失败的文件与 rollback 失败的文件在 report 中标记为 `failed`，rollback 成功的文件标记为 `rolled_back`，尚未尝试移动的后续文件保持 `planned`。

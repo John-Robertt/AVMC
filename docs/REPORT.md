@@ -42,7 +42,7 @@
   "code": "CAWD-895",
   "provider_requested": "javbus",
   "provider_used": "javdb",
-  "website": "https://www.javdb.com/v/xxxxxx",
+  "website": "https://javdb.com/v/xxxxxx",
   "status": "processed",
   "error_code": "",
   "error_msg": "",
@@ -51,7 +51,7 @@
       "provider": "javbus",
       "stage": "fetch",
       "error_code": "fetch_failed",
-      "error_msg": "javbus 抓取失败：..."
+      "error_msg": "抓取失败：..."
     },
     {
       "provider": "javdb",
@@ -90,11 +90,11 @@
 - `error_code=="unmatched_code"`
 - `files[]` 至少包含 1 条输入文件；`dst==""`；`files[].status=="failed"`
 
-### 3.2 配置错误条目（必须形态）
-配置错误不对应任何 CODE，必须用一个“合成 item”表达：
+### 3.2 配置错误与运行级合成错误条目（必须形态）
+配置错误以及无法归属到具体 `CODE` 的运行级致命错误（如 HTTP client 代理配置非法、扫描失败、分组失败）均用“合成 item”表达：
 - `code==""`
 - `status=="failed"`
-- `error_code in {config_not_found, config_invalid, config_missing_path}`
+- `error_code`：配置错误为 `config_not_found`、`config_invalid`、`config_missing_path`；扫描/分组阶段失败为 `io_failed`
 - `files==[]`
 - `attempts==[]`
 - `candidates==[]`
@@ -111,12 +111,12 @@
 
 字段语义（必须遵守）：
 - `src`：相对 `path` 的相对路径（用于可读与可搬运）。
-- `dst`：相对 `path` 的相对路径；dry-run 为“计划目标”，apply 为“实际目标”；unmatched 时必须为 `""`。
+- `dst`：相对 `path` 的相对路径；dry-run 为“计划目标”，apply 为“实际目标”；`unmatched` 以及规划阶段失败（`target_conflict`、`io_failed`）时为 `""`。
 - `status` 枚举（必须固定）：
-  - `planned`：dry-run 计划移动到 `dst`
+  - `planned`：dry-run 计划移动到 `dst`（含 dry-run 抓取失败时的已规划文件），或 apply 多文件移动中途失败时尚未尝试的后续文件
   - `moved`：apply 已移动到 `dst`
   - `rolled_back`：移动中途失败，且该文件已成功回滚
-  - `failed`：该文件对应的动作失败（包括 unmatched、move_failed 等）
+  - `failed`：该文件对应的动作失败（包括 `unmatched`、规划失败、sidecar 失败、移动失败或回滚失败）
 
 ## 5. status 枚举（必须固定）
 - `processed`：当前 item 成功完成且不是 `skipped`
@@ -140,12 +140,12 @@
 
 含义（简述）：
 - `unmatched_code`：无法从文件名/目录名提取唯一 CODE（含 ambiguous/no_match）。
-- `fetch_failed`：抓取失败（网络不可达/被阻断/超时/重试耗尽）。
-- `parse_failed`：HTML 可获取但解析失败（站点结构漂移或字段缺失超出容忍）。
-- `target_conflict`：目标路径类型冲突（例如期望文件但实际是目录，或 out/<CODE> 不是目录）。
-- `io_failed`：通用 IO 失败（创建目录/原子写/缓存读写/权限/磁盘等）。
-- `move_failed`：移动失败（rename/EXDEV/权限/回滚失败等）。
-- `config_*`：配置发现/解析/缺字段错误（只在无参运行或配置非法时出现）。
+- `fetch_failed`：抓取或下载失败（页面抓取不可达/被阻断/超时/重试耗尽，或 `apply` 阶段下载 `fanart.jpg` 失败）。
+- `parse_failed`：HTML 解析失败（站点结构漂移、返回非详情页或字段不匹配），或需要生成 `fanart.jpg` 但 provider 未提供 `fanart_url`。
+- `target_conflict`：目标路径类型冲突（`<path>/out` 或 `out/<CODE>` 不是目录，或 sidecar 目标路径为目录、符号链接等非普通文件）。
+- `io_failed`：通用 IO 与本地产物处理失败（扫描/分组/规划非冲突读取错误、创建输出目录、NFO 编码、sidecar 原子写、读取已有 `fanart.jpg` 或裁切生成 `poster.jpg` 失败等；provider cache 读写采用 best-effort，不触发 `io_failed`）。
+- `move_failed`：文件移动失败（`rename` 失败，含跨盘 `EXDEV`、权限错误等）。
+- `config_*`：配置发现/解析/缺字段或代理配置非法错误（CLI 未提供 `path` 或配置字段非法时出现）。
 
 要求：
 - `error_msg` 必须是用户可执行的提示（下一步怎么做），避免“堆栈噪音”。

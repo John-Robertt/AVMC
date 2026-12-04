@@ -22,11 +22,11 @@
 | [CONFIG.md](./CONFIG.md) | 现行规范 | `avmc.json` 发现规则、覆盖优先级、字段语义 | `internal/config/config.go`、`internal/scan/scan.go` |
 | [DATA_MODEL.md](./DATA_MODEL.md) | 现行规范 | `Code`、`VideoFile`、`WorkItem`、`ItemPlan`、`MovieMeta`、`RunReport` 等领域模型 | `internal/domain/`、`internal/code/`、`internal/app/` |
 | [ALGORITHMS.md](./ALGORITHMS.md) | 现行规范 | 扫描、提取、分组、规划、执行流程 | `internal/scan/`、`internal/code/`、`internal/app/` |
-| [IO_CONTRACT.md](./IO_CONTRACT.md) | 现行规范 | `out/`、`cache/`、`report.json`、原子写、移动语义 | `internal/app/run/`、`internal/infra/fsx/` |
+| [IO_CONTRACT.md](./IO_CONTRACT.md) | 现行规范 | `out/`、`cache/`、`report.json`、原子写、移动语义 | `internal/app/run/`、`internal/app/planner/`、`internal/infra/fsx/`、`internal/infra/imgx/` |
 | [HTTP_CACHE.md](./HTTP_CACHE.md) | 现行规范 | HTTP client、代理、UA、重试、provider cache 读写 | `internal/infra/httpx/`、`internal/infra/cache/`、`internal/app/run/` |
 | [PROVIDERS.md](./PROVIDERS.md) | 现行规范 | provider 接口、降级链、站点解析规则、fixture/golden | `internal/provider/` |
 | [NFO.md](./NFO.md) | 现行规范 | `MovieMeta -> <CODE>.nfo` 的字段映射与固定值 | `internal/nfo/nfo.go` |
-| [REPORT.md](./REPORT.md) | 现行规范 | `RunReport` JSON 结构、状态枚举、错误码 | `internal/domain/report.go`、`cmd/avmc/main.go` |
+| [REPORT.md](./REPORT.md) | 现行规范 | `RunReport` JSON 结构、状态枚举、错误码 | `internal/domain/report.go`、`internal/app/run/`、`cmd/avmc/main.go` |
 | [ARCHITECTURE.md](./ARCHITECTURE.md) | 架构事实 | 当前包分层、依赖方向、例外点 | `cmd/`、`internal/` |
 | [TESTING.md](./TESTING.md) | 现行规范 | 当前测试矩阵、golden 更新方式、验证命令 | `*_test.go` |
 | [BUILD.md](./BUILD.md) | 现行规范 | 当前发布流程、GitHub Actions、Docker 镜像 | `.github/workflows/release.yml`、`Dockerfile` |

@@ -69,26 +69,28 @@ cmd/avmc/main.go
   -> config.LoadEffective
   -> provider.NewRegistry
   -> run.ExecuteWithObserver
-       -> httpx.NewMetaClient / NewImageClient
+       -> httpx.NewMetaClient
+       -> httpx.NewImageClient (apply only)
        -> cache.New
        -> scan.ScanVideos
        -> app.GroupByCode
        -> planner.ReadOutState
        -> planner.PlanItem
        -> execOne (worker pool)
-            -> scrape
+            -> scrape (read cache JSON -> provider.FetchParseTrace -> write cache HTML/JSON on apply)
             -> nfo.Encode
-            -> fsx.WriteFileAtomicNoOverwrite / WriteFileAtomicReplace
+            -> download fanart (apply only, with optional provider.ImageRequestPreparer)
             -> imgx.PosterFromFanartRightHalfJPEG
-            -> fsx.Rename
+            -> fsx.WriteFileAtomicNoOverwrite (sidecars)
+            -> fsx.Rename (rollback on partial move failure)
        -> RunReport.Finalize
-  -> writeReportFile (apply only)
+  -> writeReportFile (apply only, via fsx.WriteFileAtomicReplace)
   -> emitReport
 ```
 
 ## 3. 当前依赖方向
 
-当前依赖方向大体如下：
+当前包间内部依赖方向如下（均向底层收敛，无环）：
 
 ```text
 cmd/avmc
@@ -96,7 +98,8 @@ cmd/avmc
   -> internal/app/run
   -> internal/domain
   -> internal/infra/fsx          // report.json 原子写
-  -> internal/provider/*
+  -> internal/provider
+  -> internal/provider/{javbus,javdb}
 
 internal/app/run
   -> internal/app
@@ -107,9 +110,14 @@ internal/app/run
   -> internal/nfo
   -> internal/infra/{httpx,cache,fsx,imgx}
   -> internal/domain
+
+internal/app -> internal/code, internal/domain
+internal/app/planner / internal/code / internal/scan / internal/nfo / internal/provider -> internal/domain
+internal/provider/{javbus,javdb} -> internal/provider, internal/domain
+internal/infra/cache -> internal/domain, internal/infra/fsx
 ```
 
-`internal/domain` 处在最底层，供上层各包共享。
+零内部依赖的叶包：`internal/domain`、`internal/config`、`internal/infra/{httpx,fsx,imgx}`；其中 `internal/domain` 处在领域模型最底层，供上层各包共享。
 
 ## 4. 当前边界说明
 

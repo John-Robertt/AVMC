@@ -8,7 +8,7 @@
   - `sidecar`：`<CODE>.nfo`、`poster.jpg`、`fanart.jpg`
   - `dry-run`：规划与验证模式
   - `apply`：生成 sidecar、写入 cache、输出 report、归档视频的执行模式
-- 当前主链路：`cmd/avmc/main.go` -> `internal/config` -> `internal/app/run` -> `{scan, code, planner, provider, infra, nfo, domain}`
+- 当前主链路：`cmd/avmc/main.go` -> `internal/config` -> `internal/app/run` -> `{scan, app(group->code), planner, provider, infra, nfo, domain}`
 - AI 在本项目中协助完成代码变更、审查诊断、文档维护和方案讨论，以可验证的方式交付结果。
 
 ## 信息源与判断
@@ -74,4 +74,4 @@
 | HTTP client、代理、UA、缓存    | `docs/HTTP_CACHE.md`                       | `internal/infra/httpx/httpx.go`、`internal/infra/cache/cache.go`、`internal/app/run/run.go`                       |
 | 架构与依赖方向                 | `docs/ARCHITECTURE.md`                     | `cmd/`、`internal/app/`、`internal/domain/`、`internal/infra/`、`internal/provider/`                              |
 | 测试与发布                     | `docs/TESTING.md`、`docs/BUILD.md`         | `*_test.go`、`.github/workflows/release.yml`                                                                      |
-| 提示词容器、协作规则           | `CLAUDE.md`、`AGENTS.md`、相关原则文档     | `CLAUDE.md`、`AGENTS.md`、`.agents/skills/**/*.md`                                                                |
+| 提示词容器、协作规则           | `CLAUDE.md`、`AGENTS.md`                   | `CLAUDE.md`、`AGENTS.md`                                                                                          |

@@ -33,7 +33,7 @@
 
 ### 3.1 字段语义
 
-- `path`：扫描根目录；仅在 `avmc run` 无参时强制必填。
+- `path`：扫描根目录；仅在 CLI 未提供 `path` 时强制必填。
 - `provider`：默认首选 provider，允许值为 `javbus` 或 `javdb`。
 - `apply`：默认运行模式；CLI 可用 `--apply=false` 覆盖。
 - `concurrency`：按 `CODE` 并发的 worker 数。未配置或配置为 `0` 时默认为 `4`；负数会被截断到 `1`，大于 `32` 会被截断到 `32`。
@@ -51,6 +51,6 @@
 
 ## 4. 配置错误码
 
-- `config_not_found`：无参运行且当前目录没有 `avmc.json`
+- `config_not_found`：CLI 未提供 `path` 且当前目录没有 `avmc.json`
 - `config_invalid`：JSON 无法解析，或字段值不合法
-- `config_missing_path`：无参运行时配置文件缺少 `path`
+- `config_missing_path`：CLI 未提供 `path` 时配置文件缺少 `path`

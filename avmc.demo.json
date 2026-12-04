@@ -1,5 +1,5 @@
 {
-  "path": "/path/to/path",
+  "path": "/data/videos",
   "provider": "javbus",
   "apply": false,
   "concurrency": 4,
@@ -7,5 +7,6 @@
     "url": "http://127.0.0.1:8080"
   },
   "image_proxy": false,
-  "exclude_dirs": ["temp", "downloads"]
+  "exclude_dirs": ["temp", "downloads"],
+  "javdb_base_url": "https://javdb565.com"
 }

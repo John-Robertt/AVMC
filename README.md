@@ -174,6 +174,5 @@ GitHub Actions 自动化流水线：
 ## 文档导航
 
 - [`docs/README.md`](./docs/README.md)：文档索引与阅读指南
-- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)：模块分工、依赖边界与关键运行机制
-- [`docs/PROTOCOL.md`](./docs/PROTOCOL.md)：跨模块数据单据、`Envelope` 信封与对外契约规范
-- [`docs/STATUS.md`](./docs/STATUS.md)：当前已落地内容、待实现差距与开发推进顺序
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md)：模块分工、依赖边界与关键运行不变量
+- [`docs/PROTOCOL.md`](./docs/PROTOCOL.md)：跨模块数据单据、`Envelope` 信封与对外 CLI / 配置 / 报告 / NFO 契约

@@ -69,13 +69,13 @@ AVMC 要完成的任务是一条清晰的单向转换：把目录里零散的视
 
 ---
 
-## 3. 两个关键运行机制的物理原因
+## 3. 关键运行机制与工程不变量
 
 ### 3.1 为什么暂存区固定在 `<path>/cache/.staging/<run_id>/<CODE>/`
 
 - **保持 `out/` 纯净零残留**：如果先创建 `out/<CODE>/` 再下载图片，一旦网络中断就会在媒体库输出目录留下空文件夹；放在 `cache/.staging/` 下时，任何抓取或图片处理失败都发生在已被扫描永久排除的 `cache/` 区内，`out/` 保持零触碰。
 - **同分区零字节拷贝提交**：操作系统的 `/tmp` 往往挂载在独立分区上，从 `/tmp` 向 `<path>/out/` 提交大图片会触发跨盘全量字节复制；而 `<path>/cache/.staging/` 与 `<path>/out/` 位于同一个 `<path>` 根目录下，共享同一块文件系统分区，`committer` 用硬链接或重命名即可瞬间完成原子提交。
-- **生命周期归口 `orchestrator` 清理**：每个作品在 `apply` 提交结束（无论成功、失败或中断）后立即移除 `<path>/cache/.staging/<run_id>/<CODE>/`；整次运行退出时由 `orchestrator` 兜底移除 `<run_id>` 暂存目录并在 `.staging` 目录为空时一并回收，避免长期残留孤儿暂存文件。
+- **生命周期归口 `orchestrator` 安全回收**：仅当本次存在待生成算子且 `.staging` 不存在或确为真实目录（`os.Lstat` 不跟随软链接）时才提前占位 `<run_id>` 目录，避免多进程并行 `apply` 退出时误删共享父目录，也绝不删除或穿透用户同名普通文件/软链接；单作品结束立即删除 `<CODE>/`，整次运行退出时由 `defer` 回收 `<run_id>` 并在 `.staging` 仍为真实空目录时一并移除。
 
 ### 3.2 为什么 `dry-run` 通过“只读缓存权限 + 元数据校验后合拢”实现
 
@@ -84,6 +84,24 @@ AVMC 要完成的任务是一条清晰的单向转换：把目录里零散的视
 在 `dry-run` 下：
 1. `orchestrator` 向 `metadata` 传入 `cache_policy: "read_only"`，`metadata` 可读取已有缓存或发起真实页面抓取与 HTML 解析验证，跳过缓存写盘步骤；
 2. 元数据验证返回后，`orchestrator` 直接将 `planner` 算好的目标路径投影为 `planned` 结果交给 `reporter` 汇总，无需进入 `materializer` 下载大图或进入 `committer` 操作目录。
+
+### 3.3 代理短连接、ALPN 锁定与有界重试（`support/httpx`）
+
+- **直连与代理策略分离**：无代理时显式置 `Proxy: nil`（不读系统环境变量代理），保持长连接与 HTTP/2 复用；配置 `proxy.url` 后强制关闭 `keep-alive`（`DisableKeepAlives: true` + 每请求 `req.Close = true`）并禁用 HTTP/2 多路复用，确保每次请求新建独立代理隧道以配合代理池轮换出口 IP。
+- **显式构造 `http.Transport` 并锁定 ALPN `http/1.1`**：在 Go 标准库中，`http.DefaultTransport.Clone()` 会先触发 `onceSetNextProtoDefaults()` 将 `"h2"` 写入 `TLSClientConfig.NextProtos`；若仅清空 `TLSNextProto` 而不显式锁定 `TLSClientConfig: &tls.Config{NextProtos: []string{"http/1.1"}}`，TLS 握手仍会与站点协商出 HTTP/2，导致 HTTP/1.x 传输层收到二进制 `SETTINGS` 帧而报错。`httpx.NewClient` 因此显式构造全新 `*http.Transport` 并在代理模式锁定 ALPN 为 `["http/1.1"]`。
+- **幂等有界重试与脱敏**：仅对无请求体的 `GET`/`HEAD` 在传输错误或 `429`/`502`/`503`/`504` 时执行最多 2 次带 `[50%, 100%]` 抖动的指数退避重试，遇到 `403`/`404` 立即返回；网页与图片分别受 `4 MiB` / `32 MiB` 有界读取保护；非法代理地址（含密码中出现 `@`/`/`/`?`/`#` 或缺少协议）在报错与遥测输出前统一脱敏。
+
+### 3.4 站点适配、对称缓存与图片安全边界
+
+- **编号识别边界（`resolver`）**：采用正则 `(?i)([a-z]{2,6})[\s._-]+([0-9]{2,5})`（强制要求分隔符以防误匹配普通英文数字串），仅从文件名（去扩展名）与 `rel_path` 的直接父目录名中提取，绝不读取扫描根目录自身名称；同一文件仅命中唯一编号才归入 `WorkUnit`，无命中或命中多个不同编号均分流为 `UnresolvedAsset`。
+- **对称缓存与 best-effort 语义（`metadata` + `cachestore`）**：缓存路径固定为 `<path>/cache/providers/<provider>/<CODE>.{html,json}`，按 `provider_chain` 顺序对称检索（优先校验 `Code` 匹配且 `Title` 非空的 `.json`，缺失或残缺时使用本地 `.html` 单次构建 DOM 离线重建，并在 `read_write` 模式下自动修复写回 `.json`）。缓存读写采用 best-effort，缓存目录异常不阻断主流程归档。
+- **双站点解析特例与凭据剥离（`metadata`）**：`javbus` 仅对指向 `/doc/driver-verify` 的 3xx 重定向拦截并检查内联详情正文（其余 3xx 正常跟随），并向 `Fanart.Headers` 注入 `Referer` 与 `Cookie: age=verified`；`javdb` 先查 `/search?q=<CODE>&f=all` 精确匹配编号再抓取详情页，标题优先取隐藏的 `span.origin-title`（缺失回退 `strong.current-title`），自动过滤带男优标记（`male` class / `♂`）的演员并解析 5 分制评分。写入 `WorkMetadata` 的所有 URL 在出口统一剥离 `userinfo`，确保缓存、NFO 与报告永不落盘凭据。
+- **图片防伪与裁切规格（`materializer`）**：下载或读取本地 `fanart.jpg` 后先用 `image.DecodeConfig` 校验为有效 JPEG/PNG，拦截空体、HTML 防盗链伪 200 及超过 `16384px` 单边或 `100,000,000` 像素的解压炸弹；`poster.jpg` 固定截取 `fanart.jpg` 右半边 `[width/2, width)`（优先通过 `SubImage` 零像素拷贝视图编码），输出 Quality 95 JPEG。
+
+### 3.5 文件系统原子事务与跨平台大小写适配
+
+- **同分区不覆盖与严禁隐式跨盘拷贝**：配套制品通过硬链接 `os.Link`（在不支持硬链接的文件系统回退至先校验再 `rename`）实现无竞态不覆盖提交；源视频仅使用同分区不覆盖移动（绝不做隐式跨盘拷贝后删源），且在 `planner` 阶段即通过设备号/卷预检提前拦截 `EXDEV`。
+- **大小写不敏感分区适配（macOS APFS / Windows NTFS）**：`scanner` 对存在的排除目录补充 `os.SameFile` 物理节点比对，确保 `<path>/OUT/`、`<path>/Cache/` 等大小写异体同样被剪枝；`planner` 在 `ReadDir` 之外对标准配套文件名补充 `os.Lstat` 探测，提前识别 `FANART.JPG` 等大小写异体已有文件或类型冲突。
 
 ---
 

@@ -136,3 +136,24 @@ avmc run [path] [--provider javbus|javdb] [--apply[=true|false]]
 - 文件状态 `files[].status`：`"planned"` | `"moved"` | `"rolled_back"` | `"failed"`。
 - 错误码 `error_code`（固定 9 项）：
   - `unmatched_code`、`fetch_failed`、`parse_failed`、`target_conflict`、`io_failed`、`move_failed`、`config_not_found`、`config_invalid`、`config_missing_path`。
+
+### 4.4 `<CODE>.nfo` XML 输出契约（媒体服务器消费格式）
+
+`materializer` 渲染并落盘至 `<path>/out/<CODE>/<CODE>.nfo` 的 XML 文档面向 Kodi、Jellyfin、Emby 与 Plex 刮削器，采用固定编码声明 `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>` 与根元素 `<movie>`，各子元素与 `WorkMetadata` 的映射规则如下：
+
+| XML 元素 | 数据来源与格式规则 | 空值处理 |
+| --- | --- | --- |
+| `<title>` | 若 `title` 为空则回退 `code`；若非空且不以 `code` 开头则拼接为 `<code> <title>` | 必填 |
+| `<sorttitle>` | 固定填写规范化 `code`（如 `CAWD-895`） | 必填 |
+| `<studio>` | 按序合并 `studio`（制作商）与 `label`（发行商）并去重，可输出多个 `<studio>` | 均为空时省略 |
+| `<director>` | `director` 去首尾空白 | 为空省略 |
+| `<set><name>` | `series`（系列名） | 为空省略 |
+| `<premiered>` / `<year>` / `<runtime>` | 发行日期（`YYYY-MM-DD`）、发行年份、时长（分钟） | 空串或 `0` 时省略 |
+| `<mpaa>` / `<country>` | 固定输出 `R18+` 与 `JP` | 恒输出 |
+| `<thumb aspect="poster">` | `cover_url`（已剥离认证凭据） | 为空省略 |
+| `<fanart><thumb>` | `fanart.url`（已剥离认证凭据） | `fanart` 或 URL 为空省略 |
+| `<ratings><rating name="javdb" max="5" default="true">` | 子元素 `<value>` 与 `<votes>`；评分源名固定 `"javdb"`、满分 `5` | `rating == nil` 或 `value <= 0 && votes <= 0` 时省略 |
+| `<actor>` | 按去重后的 `actors` 顺序生成，含 `<name>`、`<role>`（同 `<name>`）与从 `0` 递增的 `<order>` | 无演员时省略 |
+| `<tag>` | 合并 `tags` 与 `actors` 并去重（便于媒体库按标签与演员交叉检索） | 为空省略 |
+| `<genre>` | 去重后的 `genres`（不包含演员名） | 为空省略 |
+| `<uniqueid type="url">` | 最终详情页 `website`（已剥离认证凭据） | 为空省略 |

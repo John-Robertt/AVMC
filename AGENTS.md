@@ -46,14 +46,9 @@ scanner（找视频）
 | 你要了解或修改什么 | 先读文档 | 对应代码位置 |
 | --- | --- | --- |
 | 文档全貌与阅读顺序 | `docs/README.md` | — |
-| 6 个主线模块、服务模块职责与工程机制（暂存区、`dry-run` 短路、依赖边界） | `docs/ARCHITECTURE.md` | `arch_test.go`、`internal/pipeline/`、`internal/service/`、`internal/support/` |
-| 跨模块数据单据、`Envelope` 信封、遥测事件与对外 CLI / `avmc.json` / `RunReport` 契约 | `docs/PROTOCOL.md` | `internal/protocol/`、`cmd/avmc/`、`internal/service/config/`、`internal/service/reporter/` |
-| 当前已落地能力与状态 | `docs/STATUS.md` | 全仓各包 |
-
-维护文档时保持三种状态清晰可辨：
-- **目标设计**写在 `docs/ARCHITECTURE.md` 与 `docs/PROTOCOL.md` 中；
-- **当前已实现能力与待开发差距**写在 `docs/STATUS.md` 中；
-- **用户使用说明**随可运行功能落地同步写入根目录 `README.md`。
+| 6 个主线模块、服务模块职责、依赖边界与关键运行不变量（暂存区、`dry-run`、代理 ALPN、缓存、图片裁切与跨平台适配） | `docs/ARCHITECTURE.md` | `arch_test.go`、`internal/pipeline/`、`internal/service/`、`internal/support/` |
+| 跨模块数据单据、`Envelope` 信封、遥测事件与对外 CLI / `avmc.json` / `RunReport` / NFO 契约 | `docs/PROTOCOL.md` | `internal/protocol/`、`cmd/avmc/`、`internal/service/config/`、`internal/service/reporter/`、`internal/pipeline/materializer/` |
+| 用户安装、命令行用法、Docker 与 CI/Release 说明 | `README.md` | `cmd/avmc/`、`Dockerfile`、`.github/workflows/` |
 
 ---
 
@@ -63,4 +58,4 @@ scanner（找视频）
 2. **先查清事实再动手**：修改代码前先读对应主题文档与现有包代码，所有判断均建立在代码与实际运行验证结果之上。
 3. **验证与文档同步**：
    - 代码变更完成后，在根目录执行 `go test -race ./...`（覆盖单元测试与 `TestModuleBoundaries` 架构边界检查）和 `go vet ./...` 验证结果。
-   - 当变更推进了模块实现进度或调整了协议字段时，同步更新 `docs/STATUS.md` 或 `docs/PROTOCOL.md`。
+   - 当变更调整了模块边界、关键运行机制、协议字段或对外产物格式时，同步更新 `docs/ARCHITECTURE.md`、`docs/PROTOCOL.md` 或 `README.md`。

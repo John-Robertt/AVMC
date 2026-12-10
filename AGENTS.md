@@ -1,77 +1,73 @@
 # AGENTS.md
 
-## 项目概览
+## 1. 这个项目做什么
 
-- AVMC 是一个 Go CLI，用于扫描视频目录、提取 `CODE`、按 `CODE` 组织条目、抓取元数据、生成 sidecar，并把视频归档到固定目录结构。
-- 关键术语：
-  - `CODE`：作品主键，例如 `CAWD-895`
-  - `sidecar`：`<CODE>.nfo`、`poster.jpg`、`fanart.jpg`
-  - `dry-run`：规划与验证模式
-  - `apply`：生成 sidecar、写入 cache、输出 report、归档视频的执行模式
-- 当前主链路：`cmd/avmc/main.go` -> `internal/config` -> `internal/app/run` -> `{scan, app(group->code), planner, provider, infra, nfo, domain}`
-- AI 在本项目中协助完成代码变更、审查诊断、文档维护和方案讨论，以可验证的方式交付结果。
+假设本地目录 `/data/videos` 里散落着命名格式不一的视频文件（例如 `cawd_895.mp4`、`CAWD.895/part1.mkv`）。家庭媒体服务器（Plex、Jellyfin、Emby、Kodi）需要每部作品拥有独立目录、标准编号、XML 影片信息文件（`<CODE>.nfo`）、背景大图（`fanart.jpg`）和竖版海报（`poster.jpg`），才能识别并展示海报墙。
 
-## 信息源与判断
+AVMC 是一个单二进制 Go 命令行工具，接收视频目录路径，把散乱视频整理为媒体服务器可直接读取的标准归档库：
 
-- 项目中的信息结构分为 3 层：
-  - `CLAUDE.md` 与 `AGENTS.md`：AI 工作方式、任务分流与主题路由
-  - `docs/`：项目规则、接口契约与文档索引
-  - 代码与测试：当前实现的直接证据
-- `docs/README.md` 是权威文档入口；按主题进入对应文档。
-- `docs/` 正文描述当前已实现的能力、结构、流程、接口、用法和设计意图，以“是什么、怎么用、怎么工作”组织内容。
-- 工作计划与决策背景分别放在 `docs/DEVELOPMENT_PLAN.md` 与 `docs/adr/`。
-- 当文档、代码和测试出现差异时，先分类举证，再确认当前行为与目标状态。
+1. 找出目标目录下的视频文件，提取唯一作品编号 `CODE`（形如 `CAWD-895`），将同一编号的多个视频归为一组。
+2. 检查目标归档目录 `<path>/out/<CODE>/` 缺少哪些配套文件（`sidecar`，即 `<CODE>.nfo`、`fanart.jpg`、`poster.jpg`），算出本次需要补齐的文件与移动路径。
+3. 通过本地快照缓存或站点（`javbus` / `javdb`）获取作品元数据，生成缺失的配套文件并归档移动视频。
+4. 输出结构稳定的运行报告 `RunReport`（支持管道 JSON 输出与 `<path>/cache/report.json` 落盘），供用户或自动化脚本对账排障。
 
-## 任务分流
+项目提供两种运行模式：
+- **`dry-run`（默认预演模式）**：执行只读扫描、编号归组、目标目录检查与元数据连通性校验（缓存以只读方式读取），在校验完成后直接输出规划路径与报告，保持磁盘文件原状。
+- **`apply`（落盘归档模式）**：在同分区暂存区生成缺失的配套文件、更新元数据缓存、原子落盘配套文件并将视频移入 `<path>/out/<CODE>/`，最后写出 `<path>/cache/report.json`。
 
-- 代码变更：从 `docs/README.md` 定位主题文档，读取相关代码与测试，实施最小必要修改，按影响范围验证结果。
-- 审查与诊断：先收集证据，再给出结论、风险和修复路径；输出以行为影响和稳定性问题为先。
-- 提示词与协作规则维护：优先补足目标、上下文、正向动作指令、结构隔离和验证方式，保持每条描述提供可执行信息。
-- 解释、问答与方案讨论：直接回应用户目标；答案依赖仓库事实时，引用对应文档或代码位置。
+---
 
-## 验证与收束
+## 2. 核心架构工作原理
 
-- 对接口、行为语义、约束条件、输出结构、文件布局或用户可见提示有影响的代码变更，使用 `go test ./...` 与 `go vet ./...` 收束结果。
-- 文档、提示词或纯分析任务，采用与任务影响匹配的校验方式，例如结构一致性、术语一致性、引用可达性和镜像文件一致性。
-- 验证失败时，先定位与当前任务直接相关的原因并修复，再重跑相应验证；仍有阻塞时，明确报告阻塞项、影响范围和建议的下一步。
-- 对接口、行为语义、约束条件、输出结构或用户可见提示产生影响时，同步更新对应权威文档。
+AVMC 将完整业务拆分为 **6 个首尾衔接的黑盒主线模块**，由外围的**薄管道调度器（`orchestrator`）**负责传递纯数据单据：
 
-## 差异处理
+```text
+scanner（找视频）
+  -> resolver（认编号并归组）
+  -> planner（看目标目录缺什么、编译操作指令）
+  -> metadata（查缓存或抓站点拿作品信息）
+  -> materializer（在 cache/.staging 暂存区生成 NFO 与图片）
+  -> committer（原子落盘配套文件，最后移动源视频）
+```
 
-项目中的差异按统一流程处理：分类、举证、修正。
+为了让任意一个模块从零重写甚至换成其他编程语言都不牵动其余模块，代码按 4 个目录组织并由根目录 `arch_test.go` 自动守卫依赖边界：
 
-### 分类
+- `internal/protocol/`：跨模块共享的唯一通用词典。只放可直接序列化为 JSON 的纯数据单据、统一结果信封（`Envelope`）和单向遥测事件（`TelemetryEvent`），保持零内部包依赖。
+- `internal/pipeline/`：6 个核心主线模块。每个模块只导入 `internal/protocol` 和自身所需的技术底座，接收请求单据、返回 `Envelope` 信封，主线模块之间保持零横向导入。
+- `internal/service/`：4 个系统级外围服务——`config`（参数与配置文件合并拆分）、`orchestrator`（单据路由、并发控制、`dry-run` 合拢与信号优雅退出）、`presenter`（订阅遥测事件渲染终端实时进度）、`reporter`（排序汇总信封输出 `RunReport`）。
+- `internal/support/`：3 个模块内技术底座——`cachestore`（仅供 `metadata` 内部读写快照缓存）、`httpx`（代理池短连接轮换、内置随机 UA、有界读取与退避重试）、`fsx`（同目录临时文件、`fsync`、无竞态不覆盖提交与跨盘 `EXDEV` 识别）。
 
-- **边界差异**：AI 工作方式与项目规则出现在不同容器中的位置需要调整
-- **规范差异**：两份 `docs/` 文档对同一主题描述不同
-- **实现差异**：`docs/` 与代码或测试反映的当前行为不同
+---
 
-### 举证
+## 3. 工作区与临时历史参考资料
 
-报告差异时使用以下信息：
+- **活跃开发范围（`cmd/`、`internal/`、`docs/`、`arch_test.go`）**：所有设计与代码均在此从零独立构建。
+- **临时参考目录（`legacy-v1/`）**：存放重构前的旧版归档快照（含旧源码与站点 HTML 测试样本），原状只读冻结，仅供开发期间核对外部参数行为、NFO XML 标签细节与站点页面样本时查阅。保留条件：仅在 `docs/STATUS.md` 所列模块尚未全部完成端到端验收前保留；待全部模块验收通过后，直接删除 `legacy-v1/` 及本条说明。
 
-- 差异类型
-- 文档位置：文件与章节
-- 代码或测试位置：文件、函数、类型或测试名
-- 对当前任务的影响：修改范围、行为判断或验证路径
+---
 
-### 处理路径
+## 4. 文档路由与单一信息源
 
-- 边界差异：把内容整理到对应容器
-- 规范差异：对齐权威文档
-- 实现差异：结合代码与测试确认当前行为后修正文档，或在需要时请用户确认目标状态
+每类信息固定维护在一份文档中，按主题直接查阅或更新对应文件：
 
-## 任务路由
+| 你要了解或修改什么 | 先读文档 | 对应代码位置 |
+| --- | --- | --- |
+| 文档全貌与阅读顺序 | `docs/README.md` | — |
+| 6 个主线模块、服务模块职责与工程机制（暂存区、`dry-run` 短路、依赖边界） | `docs/ARCHITECTURE.md` | `arch_test.go`、`internal/pipeline/`、`internal/service/`、`internal/support/` |
+| 跨模块数据单据、`Envelope` 信封、遥测事件与对外 CLI / `avmc.json` / `RunReport` 契约 | `docs/PROTOCOL.md` | `internal/protocol/`、`cmd/avmc/`、`internal/service/config/`、`internal/service/reporter/` |
+| 当前已实现代码、待完成开发项与推进顺序 | `docs/STATUS.md` | 全仓各包 |
 
-| 主题                           | 先读文档                                   | 再读代码                                                                                                          |
-| ------------------------------ | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| CLI、输出、退出码、交互进度    | `docs/CLI.md`、`docs/REPORT.md`            | `cmd/avmc/main.go`、`cmd/avmc/progress_ui.go`                                                                     |
-| 配置发现、覆盖优先级、排除目录 | `docs/CONFIG.md`                           | `internal/config/config.go`、`internal/scan/scan.go`                                                              |
-| CODE、分组、规划、执行流程     | `docs/DATA_MODEL.md`、`docs/ALGORITHMS.md` | `internal/code/extract.go`、`internal/app/group.go`、`internal/app/planner/planner.go`、`internal/app/run/run.go` |
-| 文件布局、原子写、移动语义     | `docs/IO_CONTRACT.md`                      | `internal/app/run/run.go`、`internal/infra/fsx/fsx.go`                                                            |
-| NFO 输出                       | `docs/NFO.md`                              | `internal/nfo/nfo.go`                                                                                             |
-| provider、降级链、站点解析     | `docs/PROVIDERS.md`                        | `internal/provider/*.go`、`internal/provider/javbus/*.go`、`internal/provider/javdb/*.go`                         |
-| HTTP client、代理、UA、缓存    | `docs/HTTP_CACHE.md`                       | `internal/infra/httpx/httpx.go`、`internal/infra/cache/cache.go`、`internal/app/run/run.go`                       |
-| 架构与依赖方向                 | `docs/ARCHITECTURE.md`                     | `cmd/`、`internal/app/`、`internal/domain/`、`internal/infra/`、`internal/provider/`                              |
-| 测试与发布                     | `docs/TESTING.md`、`docs/BUILD.md`         | `*_test.go`、`.github/workflows/release.yml`                                                                      |
-| 提示词容器、协作规则           | `CLAUDE.md`、`AGENTS.md`                   | `CLAUDE.md`、`AGENTS.md`                                                                                          |
+维护文档时保持三种状态清晰可辨：
+- **目标设计**写在 `docs/ARCHITECTURE.md` 与 `docs/PROTOCOL.md` 中；
+- **当前已实现能力与待开发差距**写在 `docs/STATUS.md` 中；
+- **用户使用说明**随可运行功能落地同步写入根目录 `README.md`。
+
+---
+
+## 5. 写作与代码协作准则
+
+1. **费曼式正向表达**：写给人读的所有文字（代码注释、文档、错误提示、提交信息与对话回复），直接写明“哪个角色拿到什么输入、执行什么动作、产出什么具体结果”。遇到设计取舍时，用一句白话讲清背后的物理或业务原因；表达规则时，直接写明达成目标的正向做法。
+2. **先查清事实再动手**：修改代码前先读对应主题文档与现有包代码；重构过渡期内若需核对站点页面样本或历史兼容细节，可只读查阅 `legacy-v1/` 中的测试与代码证据。
+3. **验证与文档同步**：
+   - 代码变更完成后，在根目录执行 `go test ./...`（覆盖单元测试与 `TestModuleBoundaries` 架构边界检查）和 `go vet ./...` 验证结果。
+   - 当变更推进了模块实现进度或调整了协议字段时，同步更新 `docs/STATUS.md` 或 `docs/PROTOCOL.md`。

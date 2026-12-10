@@ -1,5 +1,6 @@
 avmc.json
 /avmc
 /bin/
+/dist/
 .DS_Store
 .env

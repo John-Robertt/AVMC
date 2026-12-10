@@ -13,7 +13,7 @@ AVMC 要完成的任务是一条清晰的单向转换：把目录里零散的视
 1. **模块间只传纯数据，零行为回调**：所有跨模块数据都定义在 `internal/protocol` 包中，全部由可直接序列化为 JSON 的基础值结构体和带判别标签的结构体构成。像站点下载图片所需的 `Referer` 或 `Cookie` 请求头，直接作为字符串键值表放在元数据单据的资源字段里传递，下载端读到数据即可直接发请求。
 2. **单据采用强结构化变体，配置按模块隔离**：每一种生产指令、资源角色和进度事件都定义明确的字段结构与判别标签，在编译期和序列化校验期直接保障字段拼写与类型准确；每个模块初始化时只接收属于自己职责范围的配置参数。
 3. **控制消息传文件路径引用，重文件留在同分区磁盘**：跨模块消息保持在 KB 级的轻量文本数据；生成的 `.nfo` 和下载裁切好的图片统一写入同分区的暂存目录，模块之间只交接暂存文件的路径引用。
-4. **业务单据流与实时进度流分离**：主线模块通过请求单据和 `Envelope` 结果信封完成业务交接，同时向独立的单向遥测通道发射 `TelemetryEvent` 进度信号；终端进度 UI 只订阅遥测信号，主线业务代码无需关心屏幕如何输出。
+4. **业务单据流与实时进度流分离**：主线模块通过请求单据和 `Envelope` 结果信封完成业务交接，由调度器（`orchestrator`）统一向独立的单向遥测通道发射 `TelemetryEvent` 进度信号；终端进度 UI 只订阅遥测信号，主线业务代码保持对终端展示零感知。
 
 ---
 
@@ -24,62 +24,58 @@ AVMC 要完成的任务是一条清晰的单向转换：把目录里零散的视
 ```text
   [外围入口与调度服务]
   cmd/avmc + service/config (解析参数与配置) ──► service/orchestrator (单据路由 / 并发控制 / 信号排空)
-                                                       │
-       ┌───────────────────────────────────────────────┴───────────────────────────────────────────────┐
-       ▼                                                                                               │ (Envelope 信封流转)
-  =======================================================================================================
-  【核心业务主线 internal/pipeline/* ：单向 6 棒接力，彼此零横向导入】
+                                                       │          │
+       ┌───────────────────────────────────────────────┘          │ (单向发射 TelemetryEvent)
+       ▼ (Envelope 信封流转)                                      ▼
+  =========================================================   service/presenter (终端实时进度渲染)
+  【核心业务主线 internal/pipeline/* ：彼此零横向导入】            service/reporter  (汇总输出 RunReport，写盘用 fsx)
 
-   1. scanner        2. resolver        3. planner        4. metadata       5. materializer     6. committer
-   (发现视频文件) ──► (提取编号并归组) ──► (检视目录算指令) ──► (查缓存/抓站点) ──► (暂存区生产制品) ──► (原子落盘与移视频)
-  =======================================================================================================
-       │                                                       │                  │                  │
-       │ (单向发射 TelemetryEvent)                              ▼                  ▼                  ▼
-       │                                              ┌─────────────────┬──────────────────┬─────────────────┐
-       │                                              │   cachestore    │      httpx       │       fsx       │
-       │                                              │ (快照缓存文件读写) │ (代理短连接/UA/重试)│ (原子写/EXDEV原语)│
-       │                                              └─────────────────┴──────────────────┴─────────────────┘
-       │                                                [黑盒内技术底座 internal/support/* ：封闭在模块内部调用]
-       ▼
-  service/presenter (终端实时进度渲染)                  service/reporter (排序汇总并输出 RunReport JSON / 摘要)
-  [外围观测与审计出口服务]
+   1. scanner ──► 2. resolver ──► 3. planner ──► 4. metadata ──► 5. materializer ──► 6. committer
+   (发现视频)     (提编号归组)    (检视算指令)   (查缓存/抓站点)   (暂存区生产制品)    (原子落盘与移视频)
+  =========================================================
+
+  [黑盒内技术底座 internal/support/* 精准调用关系]
+  - support/cachestore（快照读写，内部用 fsx）  ◄── 仅由 pipeline/metadata 调用
+  - support/httpx（代理短连接/UA/有界重试）     ◄── 仅由 pipeline/metadata、pipeline/materializer 调用
+  - support/fsx（原子写/不覆盖提交/同盘预检）   ◄── 由 planner、materializer、committer、cachestore、reporter 调用
 ```
 
 ### 2.1 六个核心主线模块（`internal/pipeline/*`）
 
 这 6 个模块直接站在“散乱源文件 -> 标准归档目录”的必经路径上：
 
-1. **`scanner`（媒体发现）**：输入目标根目录与排除目录列表（始终包含 `<path>/out` 与 `<path>/cache`），利用目录项类型快速筛选 `.mp4`、`.mkv`、`.avi` 视频文件，一次性算出每个文件的绝对路径、相对根目录路径与原始文件名，按相对路径排序后交付 `[]FileAsset`。
+1. **`scanner`（媒体发现）**：输入目标根目录与排除目录列表（始终包含 `<path>/out` 与 `<path>/cache`），利用目录项类型快速筛选 `.mp4`、`.mkv`、`.avi` 视频文件，一次性算出每个文件的绝对路径与相对根目录路径（原始文件名通过 `FileAsset.Filename()` 方法读取），按相对路径排序后交付 `[]FileAsset`。
 2. **`resolver`（标识解析与归组）**：纯内存计算模块。从每个 `FileAsset` 的文件名与直接父目录名中识别唯一规范化作品编号 `CODE`，把同编号的文件归并为一个 `WorkUnit`（按编号和文件相对路径双重字典序排列）；将无法提取编号或同时命中多个不同编号的文件归入 `[]UnresolvedAsset`（附带原因与候选列表）。
-3. **`planner`（目标检视与变更规划）**：集中承载“一个完整归档作品目录需要哪些文件、谁由谁派生”的全部布局规则。它只读检查 `<path>/out/<CODE>/` 现有目录项与文件系统设备号：
-   - 若发现 `<path>/out`、`out/<CODE>` 或配套文件路径存在类型冲突（例如期望普通文件但实际是子目录或软链接），或源视频与目标目录跨文件系统分区（`EXDEV`），直接在规划结果中标记冲突诊断，省去后续无效网络请求；
-   - 若三个配套文件均已是普通文件且本次无新视频需要移入，标记 `noop` 直接跳过；
-   - 若存在缺失项或待归档视频，生成明确的制品生产算子序列（例如：缺少 `poster.jpg` 但本地已有 `fanart.jpg` 时，直接生成“读取本地 `fanart.jpg` 裁切右半边”指令，同时将 `requires_metadata` 设为 `false`，免去联网抓取）与去重后的视频目标路径（重名时自动在扩展名前追加 `__2`、`__3`）。
-4. **`metadata`（元数据供给）**：接收作品编号、首选站点链与缓存读写权限（`read_only` / `read_write`）。在黑盒内部优先按站点链查找有效本地缓存（含从本地 `.html` 快照离线解析）；未命中时通过 `support/httpx` 按降级顺序请求站点页面并解析出 `WorkMetadata`，在 `read_write` 权限下将原始 HTML 与解析 JSON 写回 `support/cachestore`，最终连同完整尝试轨迹一并装入 `Envelope` 返回。
-5. **`materializer`（衍生制品物化）**：无状态的制品算子执行器。它不自行猜测目录结构或文件依赖，严格按照 `planner` 给出的算子指令与 `metadata` 给出的作品信息，在暂存目录 `<path>/cache/.staging/<run_id>/<unit_id>/` 中渲染 `<CODE>.nfo`、带站点请求头下载 `fanart.jpg`、对解码图像取右半边视图编码 `poster.jpg`，返回暂存文件引用列表 `[]StagedArtifact`。
-6. **`committer`（存储事务提交）**：纯粹的本地文件系统事务机。接收暂存制品引用与视频移动列表后，在提交时刻创建 `<path>/out/<CODE>/`，先将所有暂存制品以“无竞态原子且保留已有文件”的方式提交到位；确认必需配套文件全部就绪后，最后按序重命名移入源视频。若多视频移动中途某一步失败，立即按倒序将本次已移动的视频重命名回原路径，如实记录每个文件的最终状态（`moved` / `rolled_back` / `failed` / `planned`）并返回 `CommitReceipt`。
+3. **`planner`（目标检视与变更规划）**：集中承载“一个完整归档作品目录需要哪些文件、谁由谁派生”的全部布局规则。它只读检查 `<path>/out/<CODE>/` 现有目录项并借助 `support/fsx` 校验源与目标挂载点设备：
+   - 若发现 `<path>/out`、`out/<CODE>` 或配套文件路径存在类型冲突（例如期望普通文件但实际是子目录或软链接），或源视频与目标目录跨文件系统分区（`EXDEV`），直接在规划结果中返回冲突或跨盘诊断，省去后续无效网络请求；
+   - 若三个配套文件均已是普通文件且本次无新视频需要移入，输出的 `UnitChangePlan` 中 `ops` 与 `moves` 均为空（由 `IsNoOp()` 派生判定直接跳过）；
+   - 若存在缺失项或待归档视频，生成明确的制品生产算子序列（例如：缺少 `poster.jpg` 但本地已有 `fanart.jpg` 时，直接生成“读取本地 `fanart.jpg` 裁切右半边”指令，此时 `RequiresMetadata()` 派生为 `false`，免去联网抓取）与去重后的视频目标路径（重名时自动在扩展名前追加 `__2`、`__3`）。
+4. **`metadata`（元数据供给）**：接收作品编号、首选站点链与缓存读写权限（`read_only` / `read_write`）。在黑盒内部优先按站点链查找有效本地缓存（含从本地 `.html` 快照离线解析）；未命中时通过 `support/httpx` 按降级顺序请求站点页面并解析出 `WorkMetadata`，在 `read_write` 权限下将原始 HTML 与解析 JSON 写回 `support/cachestore`，最终连同完整站点尝试链路（`[]ProviderAttempt`）装入 `Envelope[MetadataResult]` 返回（即使全站点失败也通过 `FailWithPayload` 保留已尝试记录）。
+5. **`materializer`（衍生制品物化）**：无状态的制品算子执行器。它严格按照 `planner` 给出的算子指令与 `metadata` 给出的作品信息，在暂存目录 `<path>/cache/.staging/<run_id>/<CODE>/` 中渲染 `<CODE>.nfo`、带站点请求头下载 `fanart.jpg`、对解码图像取右半边视图编码 `poster.jpg`，返回暂存文件引用列表 `[]StagedArtifact`。
+6. **`committer`（存储事务提交）**：纯粹的本地文件系统事务机。接收暂存制品引用与视频移动列表后，在提交时刻创建 `<path>/out/<CODE>/`，先将本次待提交的所有暂存制品以“无竞态原子且保留已有文件”的方式落盘；确认本次待提交的配套制品全部落盘就绪后，最后按序重命名移入源视频。若多视频移动中途某一步失败，立即按倒序将本次已移动的视频重命名回原路径，如实记录每个文件的最终状态（`moved` / `rolled_back` / `failed` / `planned`）并通过 `FailWithPayload` 返回 `CommitReceipt`。
 
 ### 2.2 四个系统级外围服务（`internal/service/*`）
 
-1. **`config`**：解析 CLI 参数（`path`、`--provider`、`--apply`），发现并校验 `avmc.json`，合并覆盖优先级后按各模块所需的最小配置结构分发。
-2. **`orchestrator`**：串联 6 个主线模块并管理按作品编号隔离的并发工作池。接管 `SIGINT` / `SIGTERM` 系统信号实现优雅退出：收到中断信号后停止启动新作品的网络抓取，等待已进入磁盘提交临界区的任务完成提交或回滚，再交由 `reporter` 输出真实运行报告。
-3. **`presenter`**：订阅遥测事件流，在交互式终端输出生效配置、阶段耗时、实时活跃作品编号与所处子阶段，以及长时间等待时的进度心跳。
-4. **`reporter`**：将所有结果信封与未匹配条目统一投影为按 `code` 字典序稳定排列的 `RunReport`，根据终端 TTY 状态输出人类摘要或纯净 `stdout` JSON，并在 `apply` 模式下原子写入 `<path>/cache/report.json`。
+1. **`config`**：解析 CLI 参数（`path`、`--provider`、`--apply`），发现并校验 `avmc.json`，按覆盖优先级合并输出无冗余生效配置集合，交由调度层按模块边界分发。
+2. **`orchestrator`**：串联 6 个主线模块并管理按作品编号隔离的并发工作池，同时负责管理 `<path>/cache/.staging/<run_id>/` 暂存目录的生命周期清理（单个作品结束立即删除其作品暂存子目录、单次运行退出时通过 `defer` 清理 `<run_id>` 目录，并在 `.staging` 为空时顺手移除）。响应命令行层由 `SIGINT` / `SIGTERM` 转化的上下文取消信号实现优雅退出：收到取消信号后停止启动新作品的网络抓取，等待已进入磁盘提交临界区的任务完成提交或回滚，再交由 `reporter` 输出真实运行报告。
+3. **`presenter`**：只读订阅遥测事件流，在交互式终端输出生效配置、阶段耗时、实时活跃作品编号与所处子阶段、长时间等待时的进度心跳及产物路径提示。
+4. **`reporter`**：接收调度器解包后的协议记录，统一投影并按 `code` 字典序稳定排列为 `RunReport`，根据终端 TTY 状态输出人类摘要或纯净 `stdout` JSON，并在 `apply` 模式下原子写入 `<path>/cache/report.json`。
 
 ### 2.3 三个黑盒内技术底座（`internal/support/*`）
 
 - **`cachestore`**：封闭在 `pipeline/metadata` 内部使用，负责 `<path>/cache/providers/<provider>/<CODE>.{html,json}` 路径计算与原子落盘。
 - **`httpx`**：供 `metadata` 与 `materializer` 使用，提供代理模式下禁用 `keep-alive`（每请求新建连接触发代理池换 IP）、无锁随机 User-Agent 选取、有界 `io.LimitReader` 读取保护以及带随机抖动的指数退避重试。
-- **`fsx`**：供 `committer`、`cachestore` 与 `reporter` 使用，提供同目录临时文件、`fsync`、基于硬链接/系统原语的无竞态不覆盖原子提交、原子覆盖替换以及跨分区 `EXDEV` 错误识别。
+- **`fsx`**：供 `planner`、`materializer`、`committer`、`cachestore` 与 `reporter` 使用，提供同目录临时文件、`fsync`、基于硬链接/系统原语的无竞态不覆盖原子提交（含暂存制品提交与源视频不覆盖移动）、原子覆盖替换、同文件系统挂载点预检以及跨分区 `EXDEV` 错误识别。
 
 ---
 
 ## 3. 两个关键运行机制的物理原因
 
-### 3.1 为什么暂存区固定在 `<path>/cache/.staging/<run_id>/<unit_id>/`
+### 3.1 为什么暂存区固定在 `<path>/cache/.staging/<run_id>/<CODE>/`
 
 - **保持 `out/` 纯净零残留**：如果先创建 `out/<CODE>/` 再下载图片，一旦网络中断就会在媒体库输出目录留下空文件夹；放在 `cache/.staging/` 下时，任何抓取或图片处理失败都发生在已被扫描永久排除的 `cache/` 区内，`out/` 保持零触碰。
 - **同分区零字节拷贝提交**：操作系统的 `/tmp` 往往挂载在独立分区上，从 `/tmp` 向 `<path>/out/` 提交大图片会触发跨盘全量字节复制；而 `<path>/cache/.staging/` 与 `<path>/out/` 位于同一个 `<path>` 根目录下，共享同一块文件系统分区，`committer` 用硬链接或重命名即可瞬间完成原子提交。
+- **生命周期归口 `orchestrator` 清理**：每个作品在 `apply` 提交结束（无论成功、失败或中断）后立即移除 `<path>/cache/.staging/<run_id>/<CODE>/`；整次运行退出时由 `orchestrator` 兜底移除 `<run_id>` 暂存目录并在 `.staging` 目录为空时一并回收，避免长期残留孤儿暂存文件。
 
 ### 3.2 为什么 `dry-run` 通过“只读缓存权限 + 元数据校验后合拢”实现
 
@@ -93,11 +89,13 @@ AVMC 要完成的任务是一条清晰的单向转换：把目录里零散的视
 
 ## 4. 自动化依赖边界门禁
 
-根目录的 `arch_test.go`（`TestModuleBoundaries`）在每次执行 `go test ./...` 时通过 `go list` 静态检查 4 条边界规则：
+根目录的 `arch_test.go`（`TestModuleBoundaries`）在每次执行 `go test ./...` 时通过 `go list` 同时校验生产代码与测试代码的 6 条边界规则：
 
-1. `internal/protocol` 保持零内部包依赖；
-2. `internal/pipeline/*` 六个主线模块彼此零横向导入，且不反向导入 `internal/service/*` 或 `cmd/*`；
-3. `internal/support/cachestore` 仅供 `internal/pipeline/metadata` 导入；
-4. `internal/support/*` 技术底座只向底层收敛，不反向导入 `pipeline`、`service` 或 `cmd`。
+1. `internal/protocol`、`internal/support/fsx`、`internal/support/httpx` 仅使用 Go 标准库，保持零内部包与零第三方依赖；
+2. `internal/pipeline/*` 六个主线模块彼此零横向导入，仅允许导入 `internal/protocol`、允许的 `internal/support/*` 底座或自身子包；
+3. 技术底座按白名单收敛：`cachestore` 仅供 `pipeline/metadata` 导入，`httpx` 仅供 `metadata` 与 `materializer` 导入，`fsx` 仅供 `planner`、`materializer`、`committer`、`cachestore` 与 `reporter` 导入；
+4. `internal/support/cachestore` 仅导入 `protocol` 与 `fsx`；
+5. `internal/service/*` 按白名单隔离：`config` 与 `presenter` 仅导入 `protocol`，`reporter` 仅导入 `protocol` 与 `fsx`，`orchestrator` 仅导入 `protocol`、`pipeline/*` 与 `service/reporter`；
+6. `cmd/avmc` 仅允许导入 `internal/protocol` 与 `internal/service/*`，避免绕过调度层直连主线模块或技术底座。
 
 单二进制形态下各模块通过 Go 函数调用直接交换 `protocol` 单据；未来若用其他语言重写某个主线模块，只需在 `orchestrator` 中为该槽位接入一层收发 `stdin/stdout` JSON 单据的子进程适配器即可直接替换。

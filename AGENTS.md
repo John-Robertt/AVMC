@@ -39,14 +39,7 @@ scanner（找视频）
 
 ---
 
-## 3. 工作区与临时历史参考资料
-
-- **活跃开发范围（`cmd/`、`internal/`、`docs/`、`arch_test.go`）**：所有设计与代码均在此从零独立构建。
-- **临时参考目录（`legacy-v1/`）**：存放重构前的旧版归档快照（含旧源码与站点 HTML 测试样本），原状只读冻结，仅供开发期间核对外部参数行为、NFO XML 标签细节与站点页面样本时查阅。保留条件：仅在 `docs/STATUS.md` 所列模块尚未全部完成端到端验收前保留；待全部模块验收通过后，直接删除 `legacy-v1/` 及本条说明。
-
----
-
-## 4. 文档路由与单一信息源
+## 3. 文档路由与单一信息源
 
 每类信息固定维护在一份文档中，按主题直接查阅或更新对应文件：
 
@@ -55,7 +48,7 @@ scanner（找视频）
 | 文档全貌与阅读顺序 | `docs/README.md` | — |
 | 6 个主线模块、服务模块职责与工程机制（暂存区、`dry-run` 短路、依赖边界） | `docs/ARCHITECTURE.md` | `arch_test.go`、`internal/pipeline/`、`internal/service/`、`internal/support/` |
 | 跨模块数据单据、`Envelope` 信封、遥测事件与对外 CLI / `avmc.json` / `RunReport` 契约 | `docs/PROTOCOL.md` | `internal/protocol/`、`cmd/avmc/`、`internal/service/config/`、`internal/service/reporter/` |
-| 当前已实现代码、待完成开发项与推进顺序 | `docs/STATUS.md` | 全仓各包 |
+| 当前已落地能力与状态 | `docs/STATUS.md` | 全仓各包 |
 
 维护文档时保持三种状态清晰可辨：
 - **目标设计**写在 `docs/ARCHITECTURE.md` 与 `docs/PROTOCOL.md` 中；
@@ -64,10 +57,10 @@ scanner（找视频）
 
 ---
 
-## 5. 写作与代码协作准则
+## 4. 写作与代码协作准则
 
 1. **费曼式正向表达**：写给人读的所有文字（代码注释、文档、错误提示、提交信息与对话回复），直接写明“哪个角色拿到什么输入、执行什么动作、产出什么具体结果”。遇到设计取舍时，用一句白话讲清背后的物理或业务原因；表达规则时，直接写明达成目标的正向做法。
-2. **先查清事实再动手**：修改代码前先读对应主题文档与现有包代码；重构过渡期内若需核对站点页面样本或历史兼容细节，可只读查阅 `legacy-v1/` 中的测试与代码证据。
+2. **先查清事实再动手**：修改代码前先读对应主题文档与现有包代码，所有判断均建立在代码与实际运行验证结果之上。
 3. **验证与文档同步**：
-   - 代码变更完成后，在根目录执行 `go test ./...`（覆盖单元测试与 `TestModuleBoundaries` 架构边界检查）和 `go vet ./...` 验证结果。
+   - 代码变更完成后，在根目录执行 `go test -race ./...`（覆盖单元测试与 `TestModuleBoundaries` 架构边界检查）和 `go vet ./...` 验证结果。
    - 当变更推进了模块实现进度或调整了协议字段时，同步更新 `docs/STATUS.md` 或 `docs/PROTOCOL.md`。

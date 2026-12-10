@@ -1,0 +1,99 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Vet across platforms
+        run: |
+          set -euo pipefail
+          go vet ./...
+          GOOS=linux GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+
+      - name: Test with race detector and architecture gate
+        run: go test -race -count=1 ./...
+
+      - name: Cross-build 6 target binaries and smoke test
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+
+          targets=(
+            "linux amd64"
+            "linux arm64"
+            "darwin amd64"
+            "darwin arm64"
+            "windows amd64"
+            "windows arm64"
+          )
+
+          for target in "${targets[@]}"; do
+            read -r goos goarch <<< "${target}"
+            ext=""
+            if [[ "${goos}" == "windows" ]]; then
+              ext=".exe"
+            fi
+            out="dist/avmc_${goos}_${goarch}${ext}"
+            echo "Building ${out}..."
+            CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
+              go build -trimpath -ldflags "-s -w" -o "${out}" ./cmd/avmc
+          done
+
+          # 在当前 Linux amd64 runner 上执行二进制冒烟校验。
+          ./dist/avmc_linux_amd64 --help >/dev/null
+          ./dist/avmc_linux_amd64 run --help >/dev/null
+
+          (
+            cd dist
+            sha256sum avmc_* > ../SHA256SUMS.txt
+          )
+          mv SHA256SUMS.txt dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: avmc-ci-${{ github.sha }}
+          path: dist/*
+          retention-days: 7
+          if-no-files-found: error
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Verify Docker image build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          platforms: linux/amd64
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

@@ -1,0 +1,15 @@
+.git
+.github
+.env
+avmc.json
+
+/bin
+/dist
+/out
+/cache
+
+# 开发与测试临时产物
+*.exe
+*.test
+*.prof
+.DS_Store
